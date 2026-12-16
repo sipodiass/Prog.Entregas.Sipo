@@ -38,6 +38,7 @@ th{color:var(--mu);font-weight:600}.l{text-align:left}tfoot td{font-weight:700}
 .info th button.ord{background:none;border:0;color:inherit;font:inherit;padding:0}.info th button.ord:hover{color:#ffdf01}
 
 dialog{border:1px solid var(--ln);border-radius:10px;padding:20px;background:var(--sf);color:var(--tx);max-width:min(92vw,380px)}dialog::backdrop{background:#0008}dialog p{margin-bottom:12px}dialog input[type=password]{width:100%;margin-bottom:10px}.lem{display:flex;gap:8px;align-items:center;margin-bottom:14px}.dbt{display:flex;gap:8px;justify-content:flex-end}
+.gwrap{padding:12px}.gwrap canvas{width:100%;max-width:1100px;height:auto;display:block;margin:auto;border:1px solid #b9c9d8}.grafsec .acts{padding:0 12px 14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .abre{margin-bottom:12px;font-weight:700}.chips{display:flex;gap:8px;margin-bottom:12px}.chips button{border-radius:20px;font-weight:700}.chips button[aria-pressed=true]{background:var(--az);color:#fff;border-color:var(--az)}.filtros[hidden]{display:none}#aviso{background:#ffdf01;color:#1b1000;padding:10px 14px;border-radius:6px;margin-bottom:12px}
 @media print{
  *{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important}
@@ -197,18 +198,45 @@ function regioes(all){
 function info(){
  const P=periodo(),days=P.days;if(!days.length)return filtros(P)+'<section><h2>Nenhuma programação neste período</h2></section>';
  const D=days.map(k=>({k,...tot(DB[k])})),all=days.flatMap(k=>DB[k]);
- const max=f=>D.reduce((a,b)=>b[f]>a[f]?b:a),avg=f=>sum(D,x=>x[f])/D.length;
- let h=filtros(P)+kpi([['Maior cubagem total','m','M³'],['Mais entregas','q','entregas'],['Mais carros','c','carros'],['Maior cubagem entrega','e','M³'],['Maior cubagem loja','l','M³']].map(([t,f,u])=>[t,br(max(f).k),n(max(f)[f],'mel'.includes(f)?3:0)+' '+u]));
- h+=kpi([['Dias registrados',D.length],['Média de carros/dia',n(avg('c'),1)],['Média de entregas/dia',n(avg('q'))],['Média M³/dia',n(avg('m'),3)]]);
+ const max=f=>D.reduce((a,b)=>b[f]>a[f]?b:a);
+ let h=filtros(P)+'<section class="grafsec" id="grafsec"></section>'+kpi([['Maior cubagem total','m','M³'],['Mais entregas','q','entregas'],['Mais carros','c','carros'],['Maior cubagem entrega','e','M³'],['Maior cubagem loja','l','M³']].map(([t,f,u])=>[t,br(max(f).k),n(max(f)[f],'mel'.includes(f)?3:0)+' '+u]));
  h+=regioes(all);
  h+=table('Evolução por dia',['Data',...cols],days.map((k,i)=>tr([br(k),...vals(D[i])])).reverse().join(''),tr(['Total',...vals(tot(all))]));
  h+=table('Por operação (acumulado)',['Operação',...cols,'% do M³'],groups(all).map(g=>{const s=tot(all.filter(x=>x.g==g));return tr([esc(g),...vals(s),n(s.m/tot(all).m*100||0,1)+'%'])}).join(''),tr(['Total',...vals(tot(all)),'100%']));
- const R={};all.forEach(x=>(R[x.r]=R[x.r]||[]).push(x));
- const top=f=>Object.entries(R).map(([r,a])=>[r,tot(a)]).sort((a,b)=>b[1][f]-a[1][f]).slice(0,5);
- h+='<div class="g">'+table('5 rotas com mais cubagem',['Rota','M³ total'],top('m').map(([r,s])=>tr([esc(r),n(s.m,3)])).join(''))+table('5 rotas com mais entregas',['Rota','Entregas'],top('q').map(([r,s])=>tr([esc(r),n(s.q)])).join(''))+'</div>';
- const low=days.flatMap(k=>DB[k].filter(x=>x.o!=null&&x.o<.7).map(x=>({k,...x}))).sort((a,b)=>a.o-b.o);
- h+=table(`Carros com ocupação abaixo de 70% no período: ${low.length}`,['Rota','Data','Box','Entregas','M³ total','Ocupação'],low.map(x=>tr([esc(x.r),br(x.k),esc(x.b),x.q,n(x.e+x.l,3),occ(x.o)])).join(''));
  return h;
+}
+function graf(){
+ const sec=$('grafsec'),days=periodo().days;if(!sec||!days.length)return;
+ const D=days.map(k=>({k,...tot(DB[k])})),W=1100,H=560,L=76,R=W-40,T=176,B=H-60,N=D.length,cv=document.createElement('canvas');
+ cv.width=W*2;cv.height=H*2;const c=cv.getContext('2d');c.scale(2,2);c.textBaseline='middle';
+ const box=(x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(x,y,w,h)},fonte=(b,z)=>c.font=`${b?700:500} ${z}px Bahnschrift,"Segoe UI",sans-serif`;
+ const txt=(t,x,y,o={})=>{fonte(o.b,o.z||15);c.fillStyle=o.c||'#0d2438';c.textAlign=o.a||'center';c.fillText(t,x,y)};
+ box(0,0,W,H,'#fff');box(0,0,W,96,'#015591');['#ffdf01','#40c7f4','#f7941f','#2a92d1'].forEach((f,i)=>box(i*W/4,96,W/4,6,f));
+ const logo=document.querySelector('header img');if(logo.complete)c.drawImage(logo,16,16,64,64);
+ txt('Acompanhamento de evolução',96,36,{a:'left',b:1,z:30,c:'#fff'});
+ txt('Entregas e cubagem total (M³) por dia',96,70,{a:'left',z:18,c:'#bfe6f8'});
+ txt(br(days[0])+(N>1?' a '+br(days[N-1]):''),W-16,36,{a:'right',b:1,z:24,c:'#ffdf01'});
+ txt('Emitido em '+new Date().toLocaleDateString('pt-BR'),W-16,68,{a:'right',c:'#fff'});
+ const S=[{n:'Entregas',f:'q',c:'#f7941f',t:'#b85c00'},{n:'Cubagem total (M³)',f:'m',c:'#015591',t:'#015591'}];
+ let lx=L;S.forEach(x=>{box(lx,131,34,5,x.c);c.beginPath();c.arc(lx+17,133.5,6,0,7);c.fillStyle=x.c;c.fill();txt(x.n,lx+44,134,{a:'left',b:1,z:17,c:x.t});lx+=60+c.measureText(x.n).width+30});
+ const bruto=Math.max(...D.map(d=>Math.max(d.q,d.m)))*1.12||1,pot=10**Math.floor(Math.log10(bruto/4)),pas4=[1,2,2.5,5,10].map(m=>m*pot).find(m=>m*4>=bruto),mx=pas4*4,px=i=>L+(i+.5)*(R-L)/N,py=v=>B-(B-T)*v/mx;
+ for(let i=0;i<=4;i++){const v=mx*i/4,y=py(v);box(L,y,R-L,1,'#d5e0ea');txt(n(v),L-10,y,{a:'right',c:'#5a7084',z:14})}
+ const passo=Math.ceil(N/16);D.forEach((d,i)=>{if(i%passo==0||i==N-1)txt(br(d.k).slice(0,5),px(i),B+24,{b:1,c:'#0d2438'})});
+ S.forEach(x=>{c.beginPath();D.forEach((d,i)=>c[i?'lineTo':'moveTo'](px(i),py(d[x.f])));c.strokeStyle=x.c;c.lineWidth=3.5;c.lineJoin='round';c.stroke();
+  D.forEach((d,i)=>{c.beginPath();c.arc(px(i),py(d[x.f]),5.5,0,7);c.fillStyle='#fff';c.fill();c.lineWidth=3;c.stroke()})});
+ const pas=Math.ceil(N/18);
+ D.forEach((d,i)=>{if(i%pas&&i!=N-1)return;const alto=d.q>=d.m?0:1;
+  S.forEach((x,j)=>{const acima=(j==alto),y=py(d[x.f])+(acima?-18:20);fonte(1,16);c.textAlign='center';c.lineWidth=5;c.strokeStyle='#fff';c.strokeText(n(d[x.f]),px(i),y);c.fillStyle=x.t;c.fillText(n(d[x.f]),px(i),y)})});
+ box(L,B,R-L,2,'#0d2438');
+ sec.innerHTML='<h2>Acompanhamento de evolução</h2><div class="gwrap"></div><div class="acts"><button class="btn" id="gwa">Enviar no WhatsApp</button><button id="gcp">Copiar imagem</button><button id="gdl">Baixar PNG</button></div>';
+ sec.querySelector('.gwrap').append(cv);
+ const name='evolucao_'+days[0]+(N>1?'_a_'+days[N-1]:'')+'.png';let arq;cv.toBlob(b=>arq=new File([b],name,{type:'image/png'}));
+ $('gdl').onclick=()=>{const l=document.createElement('a');l.href=URL.createObjectURL(arq);l.download=name;l.click()};
+ $('gcp').onclick=async()=>{try{await navigator.clipboard.write([new ClipboardItem({'image/png':arq})]);avisar('Imagem copiada. Cole com Ctrl+V na conversa.')}catch(e){avisar('Este navegador não permite copiar. Use Baixar PNG.')}};
+ $('gwa').onclick=async()=>{
+  if(navigator.canShare&&navigator.canShare({files:[arq]})){try{await navigator.share({files:[arq]});return}catch(e){if(e.name=='AbortError')return}}
+  try{await navigator.clipboard.write([new ClipboardItem({'image/png':arq})]);avisar('Imagem copiada. Abra a conversa no WhatsApp e cole com Ctrl+V (no celular: toque no campo de mensagem e em Colar).')}
+  catch(e){avisar('Envio direto bloqueado neste navegador. Baixe o PNG e anexe em "Fotos e vídeos".')}};
 }
 function board(o={}){
  const G=o.secs||groups(DB[cur]).map(g=>({t:g,a:DB[cur].filter(x=>x.g==g),sym:1})),all=G.flatMap(x=>x.a),W=1100,RH=32,X=[16,120,180,590,690,790,915,1000,1084];
@@ -265,6 +293,7 @@ function draw(){
  $('v').innerHTML=!cur?'<section><h2>Importe uma planilha para começar</h2></section>':tab==1?'<div class="info">'+info()+'</div>':tab>=2?'':prog();
  if(cur&&tab==2)board();
  if(cur&&tab==3)transp();
+ if(tab==1)graf();
 }
 [0,1,2,3].forEach(i=>$('t'+i).onclick=()=>{tab=i;draw()});
 $('v').onclick=e=>{
