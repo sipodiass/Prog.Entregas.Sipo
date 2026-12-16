@@ -104,26 +104,34 @@ function rules(cfb,i){
   const q=b.match(/sqref="([^"]*)"/)||b.match(/<xm:sqref>([^<]*)/);if(!q)return;const areas=q[1].split(' ').map(XLSX.utils.decode_range);
   (b.match(/<(x14:)?cfRule[\s\S]*?<\/(x14:)?cfRule>/g)||[]).forEach(c=>{if(!c.includes('iconSet'))return;
    const set=(c.match(/iconSet="(\w+)"/)||[])[1]||'3TrafficLights1';
-   let v=[...c.matchAll(/ val="([^"]*)"/g)].map(m=>m[1]);if(!v.length)v=[...c.matchAll(/<xm:f>([^<]*)/g)].map(m=>m[1]);
-   v=v.map(t=>parseFloat(t.replace(/&quot;|"/g,'').replace(',','.')));
-   const st=[...c.matchAll(/<(?:x14:)?cfvo ([^>]*?)\/?>/g)].map(m=>m[1].includes('gte="0"'));
+   const cf=[...c.matchAll(/<(?:x14:)?cfvo\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:x14:)?cfvo>)/g)].map(m=>({t:(m[1].match(/type="(\w+)"/)||[])[1],v:((m[1].match(/ val="([^"]*)"/)||[])[1]??(((m[2]||'').match(/<xm:f>([^<]*)/)||[])[1]))??'',g:m[1].includes('gte="0"')}));
    const cu=[...c.matchAll(/cfIcon iconSet="(\w+)" iconId="(\d)"/g)].map(m=>fam[m[1]]?fam[m[1]]+m[2]:'');
-   out.push({areas,p:+(c.match(/priority="(\d+)"/)||[0,999])[1],v,st,cu,f:fam[set],rev:c.includes('reverse="1"')})})});
+   out.push({areas,p:+(c.match(/priority="(\d+)"/)||[0,999])[1],cf,cu,f:fam[set],rev:c.includes('reverse="1"')})})});
  return out.sort((a,b)=>a.p-b.p);
 }
-function icon(R,row,col,val){
+function limite(k,i,grid){
+ const q=k.cf[i];if(!q)return NaN;const txt=String(q.v).replace(/&quot;|"/g,'').replace(/^=/,'').trim();
+ const nums=()=>k.areas.flatMap(a=>{const o=[];for(let y=a.s.r;y<=a.e.r;y++)for(let x=a.s.c;x<=a.e.c;x++){const z=grid[y]&&grid[y][x];if(typeof z=='number')o.push(z)}return o}).sort((a,b)=>a-b);
+ if(q.t=='num'||q.t=='formula'){const ref=txt.match(/^\$?([A-Z]+)\$?(\d+)$/);if(ref){const c=XLSX.utils.decode_col(ref[1]),z=(grid[ref[2]-1]||[])[c];return typeof z=='number'?z:NaN}return parseFloat(txt.replace(',','.'))}
+ const a=nums();if(!a.length)return NaN;const p=parseFloat(txt.replace(',','.'))/100;
+ if(q.t=='min')return a[0];if(q.t=='max')return a[a.length-1];
+ if(q.t=='percent')return a[0]+(a[a.length-1]-a[0])*p;
+ if(q.t=='percentile'){const h=(a.length-1)*p,f=Math.floor(h);return a[f]+(a[Math.min(f+1,a.length-1)]-a[f])*(h-f)}
+ return NaN;
+}
+function icon(R,row,col,val,grid){
  const k=R.find(k=>k.areas.some(a=>row>=a.s.r&&row<=a.e.r&&col>=a.s.c&&col<=a.e.c));if(!k||typeof val!='number')return'';
- let l=0;[1,2].forEach(i=>{if(k.st[i]?val>k.v[i]:val>=k.v[i])l=i});if(k.rev)l=2-l;
+ let l=0;[1,2].forEach(i=>{const t=limite(k,i,grid);if(k.cf[i]&&k.cf[i].g?val>t:val>=t)l=i});if(k.rev)l=2-l;
  return k.cu.length?k.cu[l]:k.f?k.f+l:'';
 }
 function parse(wb,cfb){
  const rows=[];let date;
- wb.SheetNames.forEach((s,si)=>{let g='';const R=rules(cfb,si),r0=XLSX.utils.decode_range(wb.Sheets[s]['!ref']||'A1').s.r;XLSX.utils.sheet_to_json(wb.Sheets[s],{header:1,defval:null}).forEach((r,i)=>{
-  const ic=()=>[icon(R,r0+i,5,r[5]),icon(R,r0+i,6,r[6])],last=rows[rows.length-1];
+ wb.SheetNames.forEach((s,si)=>{let g='';const R=rules(cfb,si),r0=XLSX.utils.decode_range(wb.Sheets[s]['!ref']||'A1').s.r;const grid=XLSX.utils.sheet_to_json(wb.Sheets[s],{header:1,defval:null});grid.forEach((r,i)=>{
+  const ic=()=>[icon(R,r0+i,5,r[5],grid),icon(R,r0+i,6,r[6],grid)],last=rows[rows.length-1];
   const a=String(r[0]??'').trim(),d=a.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/);
   if(a&&r.slice(1).every(x=>x==null||x==='')){g=a.replace(/[\s-]*\d{1,2}\/\d{1,2}(\/\d{4})?/,'').trim();
    if(d&&!date){const h=new Date;let y=+d[3]||h.getFullYear();if(!d[3]&&new Date(y,d[2]-1,d[1])<h-15768e6)y++;date=`${y}-${d[2].padStart(2,'0')}-${d[1].padStart(2,'0')}`}return}
-  if(last&&last.g==g){if(/^TOTAL CARROS/i.test(a))last.ts=ic();if(/^M.DIA/i.test(String(r[3]??'')))last.ms=ic()}
+  if(last&&last.g==g){if(/^TOTAL CARROS/i.test(a))last.ts=ic();if(/^M.DIA/i.test(String(r[3]??''))){last.ms=ic();last.mv=[num(r[5]),num(r[6])]}}
   if(!g||!r[2]||/^(TOTAL|TRANSPORTE)/i.test(a)||a==='ROTA')return;
   const o=r[7];rows.push({s:ic(),g,t:a,b:r[1]??'',r:String(r[2]),e:num(r[3]),l:num(r[4]),q:num(r[6]),o:typeof o=='number'&&o>0?o:null,p:typeof o=='string'&&!o.startsWith('#')?o:''});
  })});
@@ -158,7 +166,7 @@ const cols=['Carros','Entregas','M³ entrega','M³ loja','M³ total'];
 const vals=t=>[t.c,n(t.q),n(t.e,3),n(t.l,3),n(t.m,3)];
 function prog(){
  const all=DB[cur],t=tot(all),q=$('q').value.toLowerCase();
- let h=kpi([['Carros',t.c],['Entregas',n(t.q),n(t.q/t.c)+' por carro'],['M³ total',n(t.m,3),n(t.m/t.c,2)+' por carro'],['M³ entrega',n(t.e,3),n(t.e/t.m*100||0,1)+'% do total'],['M³ loja',n(t.l,3),n(t.l/t.m*100||0,1)+'% do total']]);
+ let h=kpi([['Carros',t.c],['Entregas',n(t.q),n(t.q/t.c,1)+' por carro'],['M³ total',n(t.m,3),n(t.m/t.c,2)+' por carro'],['M³ entrega',n(t.e,3),n(t.e/t.m*100||0,1)+'% do total'],['M³ loja',n(t.l,3),n(t.l/t.m*100||0,1)+'% do total']]);
  groups(all).forEach(g=>{const a=all.filter(x=>x.g==g&&[x.t,x.b,x.r,x.p].join(' ').toLowerCase().includes(q));if(!a.length)return;const s=tot(a),placa=a.some(x=>x.p);
   const sym=(v,c)=>img(c)+v,ts=(a.find(x=>x.ts)||{}).ts||[];
   h+=table(esc(g),['Transporte','Box','Rota','M³ entrega','M³ loja','M³ total','Entregas',placa?'Placa':'Ocupação'],
@@ -258,9 +266,9 @@ function board(o={}){
   line(['Transporte','Box','Rota','M³ entrega','M³ loja','M³ total','Entregas',placa?'Placa':'Ocupação'],null,{b:1,c:'#fff',f:'#015591'});
   a.forEach((x,i)=>line([x.t,x.b,x.r,n(x.e,3),n(x.l,3),n(x.e+x.l,3),x.q,placa?x.p:x.o==null?'—':n(x.o*100)+'%'],x.s,{f:i%2?'#eef4fa':''}));
   line(['','',`Total de carros: ${s.c}`,n(s.e,3),n(s.l,3),n(s.m,3),s.q,''],last.ts,{b:1,f:'#ffc000'});
-  line(['','','Média por carro','','',n(s.m/s.c,3),n(s.q/s.c),''],med.ms,{b:1});y+=14});
+  line(['','','Média por carro','','',n(med.mv?med.mv[0]:s.m/s.c,3),n(med.mv?med.mv[1]:s.q/s.c,1),''],med.ms,{b:1});y+=14});
  const t=tot(all);box(16,y,W-32,92,'#015591');
- [['Carros',t.c],['Entregas',t.q],['M³ entrega',n(t.e,3)],['M³ loja',n(t.l,3)],['M³ total',n(t.m,3)],['Média M³/carro',n(t.m/t.c,3)],['Entregas/carro',n(t.q/t.c)]].forEach(([k,v],i)=>{
+ [['Carros',t.c],['Entregas',t.q],['M³ entrega',n(t.e,3)],['M³ loja',n(t.l,3)],['M³ total',n(t.m,3)],['Média M³/carro',n(t.m/t.c,3)],['Entregas/carro',n(t.q/t.c,1)]].forEach(([k,v],i)=>{
   const x=16+(W-32)/7*(i+.5);txt(k,x,y+28,{c:'#fff'});txt(v,x,y+62,{b:1,z:24,c:'#ffdf01'})});
  const sec=document.createElement('section');sec.className='board';
  sec.innerHTML='<div class="acts"><button class="btn" id="wa">Enviar no WhatsApp</button><button id="cp">Copiar imagem</button><button id="dl">Baixar PNG</button></div>';
